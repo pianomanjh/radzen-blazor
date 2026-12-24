@@ -306,7 +306,7 @@ public class Workbook
     private IEnumerable<(IDictionary<string, string> Names, Worksheet? Owner)> DefinedNameScopes =>
         sheets.Select(sheet => ((IDictionary<string, string>)sheet.DefinedNames, (Worksheet?)sheet)).Prepend((DefinedNames, null));
 
-    private void AdjustDefinedNames(Worksheet target, AxisShift shift)
+    private void AdjustDefinedNames(Worksheet target, IReferenceShift shift)
     {
         var changed = false;
 
@@ -384,39 +384,176 @@ public class Workbook
         }
     }
 
-    internal static string? AdjustReference(string? text, Worksheet? owner, Worksheet target, AxisShift shift)
+    internal static string? AdjustReference(string? text, Worksheet? owner, Worksheet target, IReferenceShift shift)
+    {
+        if (text is null || ParseReference(text) is not { } tree)
+        {
+            return text;
+        }
+
+        var rewritten = ShiftReferences(text, tree, owner, target, shift);
+
+        if (!text.StartsWith('=', StringComparison.Ordinal))
+        {
+            rewritten = rewritten[1..];
+        }
+
+        return string.Equals(rewritten, text, StringComparison.Ordinal) ? text : rewritten;
+    }
+
+    private static FormulaSyntaxTree? ParseReference(string? text)
     {
         if (string.IsNullOrEmpty(text))
         {
-            return text;
+            return null;
         }
-
-        var hasEquals = text.StartsWith('=', StringComparison.Ordinal);
-        var formula = hasEquals ? text : "=" + text;
-        FormulaSyntaxTree tree;
 
         try
         {
-            tree = FormulaParser.Parse(formula);
+            var tree = FormulaParser.Parse(text.StartsWith('=', StringComparison.Ordinal) ? text : "=" + text);
+
+            return tree.Errors.Count > 0 ? null : tree;
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or FormatException)
         {
-            return text;
+            return null;
         }
+    }
 
-        if (tree.Errors.Count > 0)
+    internal IEnumerable<(Worksheet Sheet, RangeRef Range, DataValidationRule Rule)> GetValidationReferences() =>
+        from sheet in sheets
+        from range in sheet.Validation.Ranges
+        from rule in sheet.Validation.GetValidators(range).OfType<DataValidationRule>()
+        select (sheet, range, rule);
+
+    internal void SeparateSharedRules(Worksheet target, ColumnMove move)
+    {
+        var rules = GetValidationReferences().Where(reference => reference.Sheet == target).Select(reference => reference.Rule).ToHashSet();
+
+        foreach (var (sheet, _, rule) in GetValidationReferences().ToList())
         {
-            return text;
+            if (sheet != target && rules.Contains(rule) && AdjustRule(rule, sheet, target, move) != AdjustRule(rule, target, target, move))
+            {
+                sheet.Validation.Replace(rule, rule.Clone());
+            }
         }
+    }
 
-        var rewritten = ShiftReferences(formula, tree, owner, target, shift);
-
-        if (string.Equals(rewritten, formula, StringComparison.Ordinal))
+    internal void AdjustValidationRules(Worksheet target, ColumnMove move)
+    {
+        foreach (var (sheet, _, rule) in GetValidationReferences().DistinctBy(reference => reference.Rule))
         {
-            return text;
+            (rule.Formula1, rule.Formula2) = AdjustRule(rule, sheet, target, move);
+        }
+    }
+
+    private static (string? Formula1, string? Formula2) AdjustRule(DataValidationRule rule, Worksheet owner, Worksheet target, ColumnMove move) =>
+        rule.IsLiteralList
+            ? (rule.Formula1, rule.Formula2)
+            : (AdjustReference(rule.Formula1, owner, target, move), AdjustReference(rule.Formula2, owner, target, move));
+
+    private static void CollectRelativeColumns(Worksheet sheet, RangeRef range, FormulaSyntaxTree? tree, Worksheet target, HashSet<ColumnSpan> spans)
+    {
+        var references = tree?.Find(node => node is CellSyntaxNode { Token.Address.IsColumnAbsolute: false })
+            .ConvertAll(node => node.Token.Address) ?? [];
+
+        var columns = references.Where(address => IsReferenceTo(target, sheet, address)).Select(address => address.Column).ToList();
+
+        if (sheet == target && references.Count > 0)
+        {
+            columns.Add(range.Start.Column);
         }
 
-        return hasEquals ? rewritten : rewritten[1..];
+        if (columns.Count > 0)
+        {
+            spans.Add(new ColumnSpan(columns.Min(), columns.Max() + range.Columns - 1, ColumnOrder.Fixed));
+        }
+    }
+
+    internal void CollectColumnSpans(Worksheet target, HashSet<ColumnSpan> spans)
+    {
+        foreach (var cell in GetFormulaCells())
+        {
+            if (cell.FormulaSyntaxTree!.Errors.Count == 0)
+            {
+                CollectColumnSpans(cell.FormulaSyntaxTree, cell.Worksheet, target, spans);
+            }
+        }
+
+        foreach (var (names, owner) in DefinedNameScopes)
+        {
+            foreach (var refersTo in names.Values)
+            {
+                CollectColumnSpans(ParseReference(refersTo), owner, target, spans);
+            }
+        }
+
+        foreach (var sheet in sheets)
+        {
+            foreach (var series in sheet.Charts.SelectMany(chart => chart.Series))
+            {
+                CollectColumnSpans(ParseReference(series.Categories), sheet, target, spans);
+                CollectColumnSpans(ParseReference(series.Values), sheet, target, spans);
+                CollectColumnSpans(ParseReference(series.Name), sheet, target, spans);
+            }
+        }
+
+        foreach (var (sheet, range, rule) in GetValidationReferences().Where(reference => !reference.Rule.IsLiteralList))
+        {
+            var tree = ParseReference(rule.Formula1);
+
+            CollectColumnSpans(tree, sheet, target, spans);
+            CollectColumnSpans(ParseReference(rule.Formula2), sheet, target, spans);
+
+            if (rule.Type == DataValidationType.Custom && range.Columns > 1)
+            {
+                CollectRelativeColumns(sheet, range, tree, target, spans);
+            }
+        }
+    }
+
+    private void CollectColumnSpans(FormulaSyntaxTree? tree, Worksheet? owner, Worksheet target, HashSet<ColumnSpan> spans)
+    {
+        if (tree is null)
+        {
+            return;
+        }
+
+        foreach (var node in tree.Find(node => node is RangeSyntaxNode { Kind: not RangeKind.Rows } or StructuredReferenceSyntaxNode))
+        {
+            if (node is RangeSyntaxNode range)
+            {
+                var start = range.Start.Token.Address;
+                var end = range.End.Token.Address;
+
+                if (IsReferenceTo(target, owner, start))
+                {
+                    spans.Add(new ColumnSpan(Math.Min(start.Column, end.Column), Math.Max(start.Column, end.Column)));
+                }
+            }
+            else if (node is StructuredReferenceSyntaxNode { Reference: { FirstColumn: { } firstName, LastColumn: { } lastName } reference }
+                && FindTable(reference.TableName, owner ?? target) is { } table && table.Worksheet == target)
+            {
+                var first = table.IndexOfColumn(firstName);
+                var last = table.IndexOfColumn(lastName);
+
+                if (first < 0 || last < 0)
+                {
+                    continue;
+                }
+
+                var left = table.Range.Start.Column;
+
+                if (table.Columns[first].HasPositionalName || table.Columns[last].HasPositionalName)
+                {
+                    spans.Add(new ColumnSpan(left, table.Range.End.Column, ColumnOrder.Fixed));
+                }
+                else if (first != last)
+                {
+                    spans.Add(new ColumnSpan(left + Math.Min(first, last), left + Math.Max(first, last), ColumnOrder.Fixed));
+                }
+            }
+        }
     }
 
     private static string? RenameSheetInReference(string? text, string oldName, string newName)
@@ -559,7 +696,7 @@ public class Workbook
         new Recalculation(cells).Run();
     }
 
-    internal void AdjustFormulas(Worksheet target, AxisShift shift)
+    internal void AdjustFormulas(Worksheet target, IReferenceShift shift)
     {
         AdjustDefinedNames(target, shift);
 
@@ -579,7 +716,7 @@ public class Workbook
         }
     }
 
-    private static string ShiftReferences(string formula, FormulaSyntaxTree tree, Worksheet? owner, Worksheet target, AxisShift shift)
+    private static string ShiftReferences(string formula, FormulaSyntaxTree tree, Worksheet? owner, Worksheet target, IReferenceShift shift)
     {
         return FormulaRewriter.Rewrite(formula, tree,
             token => IsReferenceTo(target, owner, token.Address) ? shift.AdjustCell(token) : token.Address,

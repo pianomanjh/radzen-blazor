@@ -240,6 +240,13 @@ public partial class RadzenSpreadsheet : RadzenComponent, IAsyncDisposable, ISpr
     /// <summary>Allows row and column resize gestures.</summary>
     [Parameter] public bool AllowResizing { get; set; } = true;
 
+    /// <summary>
+    /// Allows moving a column by dragging its header. Off by default. Does not require
+    /// <see cref="AllowEditing"/>. While enabled, dragging across the column headers no longer selects
+    /// several columns; Shift+click still does.
+    /// </summary>
+    [Parameter] public bool AllowColumnReorder { get; set; }
+
     /// <summary>Allows font, color, alignment, and border formatting commands.</summary>
     [Parameter] public bool AllowCellFormatting { get; set; } = true;
 
@@ -333,6 +340,7 @@ public partial class RadzenSpreadsheet : RadzenComponent, IAsyncDisposable, ISpr
             SpreadsheetFeature.Autofill => AllowAutofill,
             SpreadsheetFeature.Merging => AllowMerge,
             SpreadsheetFeature.Resizing => AllowResizing,
+            SpreadsheetFeature.ColumnReorder => AllowColumnReorder,
             SpreadsheetFeature.CellFormatting => AllowCellFormatting,
             SpreadsheetFeature.Hyperlinks => AllowHyperlinks,
             SpreadsheetFeature.Images => AllowImages,
@@ -440,24 +448,9 @@ public partial class RadzenSpreadsheet : RadzenComponent, IAsyncDisposable, ISpr
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        if (ReadOnly)
+        if (!CanExecute(command))
         {
             return false;
-        }
-
-        if (command.Feature is SpreadsheetFeature feature && !IsFeatureAllowed(feature))
-        {
-            return false;
-        }
-
-        if (command is IProtectedCommand pc && Worksheet?.Protection.IsActionBlocked(pc.RequiredAction) == true)
-        {
-            // PasteCommand is a special case: it bypasses the sheet-level EditCell block
-            // because it validates locking at the cell level during DoExecute().
-            if (command is not PasteCommand)
-            {
-                return false;
-            }
         }
 
         if (CommandExecuting.HasDelegate)
@@ -465,6 +458,11 @@ public partial class RadzenSpreadsheet : RadzenComponent, IAsyncDisposable, ISpr
             var args = new SpreadsheetCommandEventArgs(command);
             await CommandExecuting.InvokeAsync(args);
             if (args.DefaultPrevented)
+            {
+                return false;
+            }
+
+            if (command is MoveColumnCommand && !CanExecute(command))
             {
                 return false;
             }
@@ -491,6 +489,36 @@ public partial class RadzenSpreadsheet : RadzenComponent, IAsyncDisposable, ISpr
         }
 
         return executed;
+    }
+
+    private bool CanExecute(ICommand command)
+    {
+        if (command is MoveColumnCommand move && !move.IsCurrent(Worksheet))
+        {
+            return false;
+        }
+
+        if (ReadOnly)
+        {
+            return false;
+        }
+
+        if (command.Feature is SpreadsheetFeature feature && !IsFeatureAllowed(feature))
+        {
+            return false;
+        }
+
+        if (command is IProtectedCommand pc && Worksheet?.Protection.IsActionBlocked(pc.RequiredAction) == true)
+        {
+            // PasteCommand is a special case: it bypasses the sheet-level EditCell block
+            // because it validates locking at the cell level during DoExecute().
+            if (command is not PasteCommand)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <inheritdoc/>
@@ -559,6 +587,8 @@ public partial class RadzenSpreadsheet : RadzenComponent, IAsyncDisposable, ISpr
     {
         workbook = value;
         workbookView = null;
+        columnDragSheet = null;
+        OnColumnDragEnd();
         StampCulture(value);
         SetActiveSheet(index);
     }
@@ -1602,6 +1632,7 @@ public partial class RadzenSpreadsheet : RadzenComponent, IAsyncDisposable, ISpr
         InsertColumnCommand => Localize(nameof(RadzenStrings.Spreadsheet_A11yColumnInserted)),
         DeleteRowsCommand => Localize(nameof(RadzenStrings.Spreadsheet_A11yRowDeleted)),
         DeleteColumnsCommand => Localize(nameof(RadzenStrings.Spreadsheet_A11yColumnDeleted)),
+        MoveColumnCommand => Localize(nameof(RadzenStrings.Spreadsheet_A11yColumnMoved)),
         _ => null
     };
 
@@ -2620,6 +2651,11 @@ public partial class RadzenSpreadsheet : RadzenComponent, IAsyncDisposable, ISpr
     public async Task<bool> OnColumnPointerDownAsync(CellEventArgs args)
     {
         ArgumentNullException.ThrowIfNull(args);
+
+        columnDragSheet = CanReorderColumns ? Worksheet : null;
+        columnDragLayoutVersion = Worksheet?.ColumnLayoutVersion ?? 0;
+        columnDragSpans = null;
+
         var result = await AcceptAsync();
 
         if (result)
@@ -2673,6 +2709,63 @@ public partial class RadzenSpreadsheet : RadzenComponent, IAsyncDisposable, ISpr
 
             await ScrollToAsync(address);
         }
+    }
+
+    private ColumnDropIndicator? columnDropIndicator;
+    private Worksheet? columnDragSheet;
+    private int columnDragLayoutVersion;
+    private HashSet<ColumnSpan>? columnDragSpans;
+
+    private bool CanReorderColumns => IsFeatureAllowed(SpreadsheetFeature.ColumnReorder)
+        && Worksheet is { Protection: var protection }
+        && !protection.IsActionBlocked(MoveColumnCommand.GetRequiredAction(protection));
+
+    private bool CanDropColumn(int column, int to)
+    {
+        if (!CanReorderColumns || IsEditing || columnDragSheet != Worksheet || columnDragLayoutVersion != Worksheet!.ColumnLayoutVersion
+            || column < 0 || column >= Worksheet.ColumnCount || to < 0 || to > Worksheet.ColumnCount)
+        {
+            return false;
+        }
+
+        var move = new ColumnMove(column, to);
+
+        return move.Target != column && move.Preserves(columnDragSpans ??= Worksheet.GetColumnSpans());
+    }
+
+    /// <summary>
+    /// Invoked by JS interop when a dragged column header is over a new drop position.
+    /// </summary>
+    [JSInvokable]
+    public void OnColumnDragOver(int column, int to)
+    {
+        columnDropIndicator?.Show(CanDropColumn(column, to) ? to : null);
+    }
+
+    /// <summary>
+    /// Invoked by JS interop when a dragged column header is dropped.
+    /// </summary>
+    [JSInvokable]
+    public async Task OnColumnDropAsync(int column, int to)
+    {
+        var canDrop = CanDropColumn(column, to);
+
+        OnColumnDragEnd();
+
+        if (canDrop)
+        {
+            await ExecuteAsync(new MoveColumnCommand(Worksheet!, column, to));
+        }
+    }
+
+    /// <summary>
+    /// Invoked by JS interop when a column drag ends without a drop.
+    /// </summary>
+    [JSInvokable]
+    public void OnColumnDragEnd()
+    {
+        columnDragSpans = null;
+        columnDropIndicator?.Show(null);
     }
 
     /// <summary>

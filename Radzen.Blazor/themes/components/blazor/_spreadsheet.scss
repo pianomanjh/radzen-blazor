@@ -240,6 +240,25 @@ $spreadsheet-splitter-background-color: var(--rz-base-200) !default;
     cursor: s-resize;
 }
 
+.rz-spreadsheet-column-reorderable {
+    cursor: grab;
+    touch-action: none;
+}
+
+.rz-spreadsheet-column-dragging .rz-virtual-grid * {
+    cursor: grabbing;
+}
+
+.rz-spreadsheet-column-drop-indicator {
+    position: absolute;
+    inset-block: 0;
+    width: 3px;
+    margin-inline-start: -1px;
+    background: var(--rz-primary);
+    pointer-events: none;
+    z-index: 7;
+}
+
 .rz-spreadsheet-row-header {
     cursor: e-resize;
 }

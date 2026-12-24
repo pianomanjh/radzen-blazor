@@ -384,6 +384,11 @@ public partial class Worksheet
             ShiftAnchor(chart.To);
         }
 
+        AdjustChartReferences(shift);
+    }
+
+    private void AdjustChartReferences(IReferenceShift shift)
+    {
         foreach (var sheet in Workbook.Sheets)
         {
             var seriesChanged = false;
@@ -422,7 +427,8 @@ public partial class Worksheet
             return;
         }
 
-        var shifter = isRow ? null : new FilterColumnShifter(index, count);
+        var shifter = isRow ? null : new FilterColumnShifter(column =>
+            count < 0 && column == index ? null : column >= index ? column + count : column);
 
         for (var i = filters.Count - 1; i >= 0; i--)
         {
@@ -451,24 +457,17 @@ public partial class Worksheet
         }
     }
 
-    private sealed class FilterColumnShifter(int index, int count) : FilterCriterionVisitorBase
+    private sealed class FilterColumnShifter(Func<int, int?> map) : FilterCriterionVisitorBase
     {
         public bool Removed { get; set; }
 
         private int Map(int column)
         {
-            if (count > 0)
-            {
-                return column >= index ? column + count : column;
-            }
+            var moved = map(column);
 
-            if (column == index)
-            {
-                Removed = true;
-                return column;
-            }
+            Removed |= moved is null;
 
-            return column > index ? column + count : column;
+            return moved ?? column;
         }
 
         protected override void DefaultVisit(FilterCriterion criterion)
@@ -884,6 +883,7 @@ public partial class Worksheet
     private void DeleteColumnsCore(int startIndex, int endIndex)
     {
         var count = endIndex - startIndex + 1;
+        ColumnLayoutVersion++;
 
         RemoveFormulaCells(cell => cell.Address.Column >= startIndex && cell.Address.Column <= endIndex);
 
@@ -1104,6 +1104,8 @@ public partial class Worksheet
 
     private void InsertColumnCore(int columnIndex, int count)
     {
+        ColumnLayoutVersion++;
+
         // Sparse shift - O(populated cells) instead of O(rows x columns)
         Cells.ShiftColumnsRight(columnIndex, count);
 

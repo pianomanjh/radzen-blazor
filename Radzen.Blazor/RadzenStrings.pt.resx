@@ -2051,6 +2051,9 @@
   <data name="Spreadsheet_A11yColumnInserted" xml:space="preserve">
     <value>Coluna inserida</value>
   </data>
+  <data name="Spreadsheet_A11yColumnMoved" xml:space="preserve">
+    <value>Coluna movida</value>
+  </data>
   <data name="Spreadsheet_A11yRowDeleted" xml:space="preserve">
     <value>Linha excluída</value>
   </data>

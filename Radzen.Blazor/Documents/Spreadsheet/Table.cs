@@ -542,6 +542,36 @@ public class Table
         return TableShift.Moved;
     }
 
+    internal void MoveColumn(ColumnMove move)
+    {
+        if (range.Contains(new ColumnRef(move.From)) && range.Contains(new ColumnRef(move.Target)))
+        {
+            if (!showHeaderRow)
+            {
+                foreach (var tableColumn in columns)
+                {
+                    tableColumn.KeepHeaderName();
+                }
+            }
+
+            var column = columns[move.From - range.Start.Column];
+            columns.RemoveAt(move.From - range.Start.Column);
+            columns.Insert(move.Target - range.Start.Column, column);
+            Reindex();
+
+            if (!showHeaderRow)
+            {
+                foreach (var tableColumn in columns)
+                {
+                    tableColumn.ReleasePositionalName();
+                }
+            }
+        }
+
+        range = move.MapRangeOrKeep(range);
+        Filter.Range = range;
+    }
+
     internal TableState CaptureState() => new(range, showHeaderRow, showTotals, [.. columns]);
 
     internal void RestoreState(TableState state)
@@ -687,6 +717,17 @@ public class TableColumn
         {
             customName = value;
             table.Worksheet.OnTablesChanged();
+        }
+    }
+
+    internal bool HasPositionalName => customName is null && table.ShowHeaderRow
+        && string.IsNullOrEmpty(table.Worksheet.Cells[table.Range.Start.Row, table.Range.Start.Column + index].Value as string);
+
+    internal void ReleasePositionalName()
+    {
+        if (customName == $"Column{index + 1}")
+        {
+            customName = null;
         }
     }
 

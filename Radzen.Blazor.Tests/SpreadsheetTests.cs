@@ -646,14 +646,14 @@ public class SpreadsheetTests
     // ── IsFeatureAllowed ────────────────────────────────────────────────
 
     [Fact]
-    public void IsFeatureAllowed_ReturnsTrue_ByDefault()
+    public void IsFeatureAllowed_ByDefault_ReturnsTrue_ForAllExceptColumnReorder()
     {
         using var ctx = CreateContext();
         var c = ctx.RenderComponent<RadzenSpreadsheet>(p => p.Add(x => x.Workbook, NewWorkbook()));
 
         foreach (SpreadsheetFeature f in System.Enum.GetValues(typeof(SpreadsheetFeature)))
         {
-            Assert.True(c.Instance.IsFeatureAllowed(f), $"Feature {f} should be allowed by default");
+            Assert.True(c.Instance.IsFeatureAllowed(f) == (f != SpreadsheetFeature.ColumnReorder), $"Feature {f} has the wrong default");
         }
     }
 

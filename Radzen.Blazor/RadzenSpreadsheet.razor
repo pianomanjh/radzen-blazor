@@ -138,7 +138,7 @@
                         <CornerHeaderCell Rect=@context.Rect />
                         break;
                     case VirtualColumnHeader column:
-                        <ColumnHeader Worksheet=@Worksheet FrozenState=@column.FrozenState Column=@column.Column Rect=@context.Rect />
+                        <ColumnHeader Worksheet=@Worksheet FrozenState=@column.FrozenState Column=@column.Column Rect=@context.Rect Reorderable=@CanReorderColumns />
                         break;
                     case VirtualRowHeader row:
                         <RowHeader Worksheet=@Worksheet FrozenState=@row.FrozenState Row=@row.Row Rect=@context.Rect />
@@ -160,6 +160,7 @@
                     <CopyOverlay Worksheet=@Worksheet Context=@context/>
                 </CascadingValue>
                 <AutofillOverlay Worksheet=@Worksheet Context=@context />
+                <ColumnDropIndicator @ref=@columnDropIndicator View=@ActiveView Context=@context />
                 <ImageOverlay Worksheet=@Worksheet Context=@context />
                 <ChartOverlay Worksheet=@Worksheet Context=@context />
                 <CellEditor Worksheet=@Worksheet Editor=@Editor Context=@context />

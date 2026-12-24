@@ -17,6 +17,12 @@ public partial class ColumnHeader : HeaderBase
     [Parameter]
     public int Column { get; set; }
 
+    /// <summary>
+    /// Gets or sets whether the column can be moved by dragging the header.
+    /// </summary>
+    [Parameter]
+    public bool Reorderable { get; set; }
+
     /// <inheritdoc/>
     protected override int Index => Column;
 
@@ -34,6 +40,7 @@ public partial class ColumnHeader : HeaderBase
     private string Class => ClassList.Create("rz-spreadsheet-column-header")
                                      .Add("rz-spreadsheet-frozen-row", FrozenState.HasFlag(FrozenState.Row))
                                      .Add("rz-spreadsheet-frozen-column", FrozenState.HasFlag(FrozenState.Column))
+                                     .Add("rz-spreadsheet-column-reorderable", Reorderable)
                                      .Add("rz-spreadsheet-header-active", Active)
                                      .Add("rz-spreadsheet-header-selected", Selected)
                                      .ToString();

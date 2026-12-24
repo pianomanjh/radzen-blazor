@@ -43,6 +43,25 @@ public class Selection(Worksheet sheet)
 
     internal void NotifyContentChanged() => TriggerChange();
 
+    internal void MoveColumn(ColumnMove move)
+    {
+        if (Range == RangeRef.Invalid)
+        {
+            return;
+        }
+
+        var range = move.MapRangeOrKeep(Range);
+        var cell = new CellRef(Cell.Row, move.Map(Cell.Column));
+
+        if (range.Contains(cell))
+        {
+            Cell = cell;
+            Range = range;
+        }
+
+        TriggerChange();
+    }
+
     internal void TriggerPendingChange()
     {
         if (pendingChange)

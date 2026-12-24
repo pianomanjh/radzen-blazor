@@ -710,6 +710,7 @@ namespace Radzen.Blazor {
         public static string Spreadsheet_A11yFilterApplied { get { return ResourceManager.GetString("Spreadsheet_A11yFilterApplied", resourceCulture); } }
         public static string Spreadsheet_A11yRowInserted { get { return ResourceManager.GetString("Spreadsheet_A11yRowInserted", resourceCulture); } }
         public static string Spreadsheet_A11yColumnInserted { get { return ResourceManager.GetString("Spreadsheet_A11yColumnInserted", resourceCulture); } }
+        public static string Spreadsheet_A11yColumnMoved { get { return ResourceManager.GetString("Spreadsheet_A11yColumnMoved", resourceCulture); } }
         public static string Spreadsheet_A11yRowDeleted { get { return ResourceManager.GetString("Spreadsheet_A11yRowDeleted", resourceCulture); } }
         public static string Spreadsheet_A11yColumnDeleted { get { return ResourceManager.GetString("Spreadsheet_A11yColumnDeleted", resourceCulture); } }
         public static string Pager_ReloadTitle { get { return ResourceManager.GetString("Pager_ReloadTitle", resourceCulture); } }

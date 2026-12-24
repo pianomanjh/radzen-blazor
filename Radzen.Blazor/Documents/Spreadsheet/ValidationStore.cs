@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace Radzen.Documents.Spreadsheet;
 
@@ -62,38 +61,23 @@ public class ValidationStore
     /// </summary>
     public IEnumerable<RangeRef> Ranges => validators.Keys;
 
-    internal void Shift(Func<RangeRef, RangeRef?> map)
+    internal void Replace(ICellValidator validator, ICellValidator replacement)
     {
-        var changed = false;
-
-        foreach (var (range, list) in validators.ToArray())
+        foreach (var list in validators.Values)
         {
-            var moved = map(range);
-
-            if (moved == range)
+            for (var i = 0; i < list.Count; i++)
             {
-                continue;
-            }
-
-            validators.Remove(range);
-            changed = true;
-
-            if (moved is null)
-            {
-                continue;
-            }
-
-            if (validators.TryGetValue(moved.Value, out var existing))
-            {
-                existing.AddRange(list);
-            }
-            else
-            {
-                validators[moved.Value] = list;
+                if (ReferenceEquals(list[i], validator))
+                {
+                    list[i] = replacement;
+                }
             }
         }
+    }
 
-        if (changed)
+    internal void Shift(Func<RangeRef, RangeRef?> map)
+    {
+        if (DictionaryShift.RemapLists(validators, map))
         {
             worksheet?.OnChromeChanged();
         }

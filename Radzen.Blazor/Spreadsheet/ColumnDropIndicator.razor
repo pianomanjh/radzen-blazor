@@ -1,0 +1,5 @@
+@using Radzen.Blazor.Rendering
+@if (InsertBefore is int insertBefore)
+{
+    <div class="rz-spreadsheet-column-drop-indicator" style=@($"inset-inline-start: {GetPosition(insertBefore).ToPx()};")></div>
+}

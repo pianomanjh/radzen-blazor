@@ -163,6 +163,34 @@ public class CellStore(Worksheet sheet)
             k.column < fromColumn ? k : (k.row, k.column + count),
             UpdateCellAddress);
 
+    internal void MoveColumn(ColumnMove move)
+    {
+        var moved = new List<Cell>();
+
+        foreach (var ((_, column), cell) in data)
+        {
+            if (move.Map(column) != column)
+            {
+                moved.Add(cell);
+            }
+        }
+
+        foreach (var cell in moved)
+        {
+            data.Remove((cell.Address.Row, cell.Address.Column));
+        }
+
+        foreach (var cell in moved)
+        {
+            cell.Address = new CellRef(cell.Address.Row, move.Map(cell.Address.Column));
+            data[(cell.Address.Row, cell.Address.Column)] = cell;
+        }
+
+        DictionaryShift.Remap<RangeRef, string>(customTypes, range => move.MapRangeOrKeep(range));
+    }
+
+    internal IEnumerable<RangeRef> CustomTypeRanges => customTypes.Keys;
+
     private readonly Dictionary<RangeRef, string> customTypes = [];
 
     /// <summary>

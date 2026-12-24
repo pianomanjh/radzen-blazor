@@ -28,6 +28,10 @@
                 <RadzenSwitch @bind-Value=@allowUndoRedo />
                 <RadzenLabel Text="AllowUndoRedo" />
             </RadzenStack>
+            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.Center">
+                <RadzenSwitch @bind-Value=@allowColumnReorder />
+                <RadzenLabel Text="AllowColumnReorder" />
+            </RadzenStack>
         </RadzenStack>
     </RadzenFieldset>
 
@@ -64,6 +68,7 @@
                    AllowCellFormatting=@allowCellFormatting
                    AllowClipboard=@allowClipboard
                    AllowUndoRedo=@allowUndoRedo
+                   AllowColumnReorder=@allowColumnReorder
                    ShowToolbar=@showToolbar
                    ShowFormulaBar=@showFormulaBar
                    ShowSheetTabs=@showSheetTabs
@@ -79,6 +84,7 @@
     bool allowCellFormatting = true;
     bool allowClipboard = true;
     bool allowUndoRedo = true;
+    bool allowColumnReorder;
     bool showToolbar = true;
     bool showFormulaBar = true;
     bool showSheetTabs = true;

@@ -129,6 +129,10 @@ public class DataValidationRule : ICellValidator
     /// </summary>
     public DataValidationErrorStyle ErrorStyle { get; set; } = DataValidationErrorStyle.Stop;
 
+    internal DataValidationRule Clone() => (DataValidationRule)MemberwiseClone();
+
+    internal bool IsLiteralList => Type == DataValidationType.List && Formula1?.StartsWith('=', StringComparison.Ordinal) != true;
+
     /// <summary>
     /// Gets the list items for List type validation, parsed from Formula1.
     /// </summary>

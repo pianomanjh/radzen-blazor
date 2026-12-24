@@ -9393,9 +9393,16 @@ class Spreadsheet {
     } else if (e.target.matches('.rz-spreadsheet-column-header')) {
       const column = +e.target.dataset.column;
       addEventListener('pointerup', this.onColumnPointerUp);
-      addEventListener('pointermove', this.onColumnPointerMove);
-      if (!(await this.dotNetRef.invokeMethodAsync('OnColumnPointerDownAsync', { column, pointer: this.toEventArgs(e) }))) {
+      const reorder = e.target.matches('.rz-spreadsheet-column-reorderable') && !e.shiftKey && !Radzen.rangePickKeyHandler;
+      const accepted = this.dotNetRef.invokeMethodAsync('OnColumnPointerDownAsync', { column, pointer: this.toEventArgs(e) });
+      if (reorder) {
+        this.startColumnDrag(e, column, accepted);
+      } else {
+        addEventListener('pointermove', this.onColumnPointerMove);
+      }
+      if (!(await accepted)) {
         removeEventListener('pointermove', this.onColumnPointerMove);
+        this.cancelColumnDrag();
       }
     } else if (e.target.matches('.rz-spreadsheet-resize-handle')) {
       const direction = e.target.dataset.direction;
@@ -9509,6 +9516,128 @@ class Spreadsheet {
 
   onColumnPointerMove = (e) => {
     this.invokeAsync('OnColumnPointerMoveAsync', e);
+  }
+
+  startColumnDrag(e, column, accepted) {
+    this.cancelColumnDrag();
+    this.columnDrag = { column, accepted, pointerId: e.pointerId, startX: e.clientX, x: e.clientX, to: null, active: false };
+    addEventListener('pointermove', this.onColumnDragMove);
+    addEventListener('pointerup', this.onColumnDragUp);
+    addEventListener('pointercancel', this.cancelColumnDrag);
+    addEventListener('keydown', this.onColumnDragKeyDown, true);
+  }
+
+  stopColumnDrag() {
+    const drag = this.columnDrag;
+    this.columnDrag = null;
+    removeEventListener('pointermove', this.onColumnDragMove);
+    removeEventListener('pointerup', this.onColumnDragUp);
+    removeEventListener('pointercancel', this.cancelColumnDrag);
+    removeEventListener('keydown', this.onColumnDragKeyDown, true);
+    this.element.classList.remove('rz-spreadsheet-column-dragging');
+    return drag;
+  }
+
+  cancelColumnDrag = () => {
+    if (this.columnDrag && this.stopColumnDrag().active) {
+      this.dotNetRef.invokeMethodAsync('OnColumnDragEnd');
+    }
+  }
+
+  onColumnDragMove = (e) => {
+    const drag = this.columnDrag;
+    if (e.pointerId !== drag.pointerId) return;
+    if (!e.buttons) {
+      this.cancelColumnDrag();
+      return;
+    }
+    drag.x = e.clientX;
+    if (!drag.active) {
+      if (Math.abs(drag.x - drag.startX) < 5) return;
+      drag.active = true;
+      this.element.setPointerCapture(e.pointerId);
+      this.element.classList.add('rz-spreadsheet-column-dragging');
+      requestAnimationFrame(() => this.scrollColumnDrag(drag));
+    }
+    this.aimColumnDrag(drag);
+  }
+
+  onColumnDragUp = async (e) => {
+    const drag = this.columnDrag;
+    if (e.pointerId !== drag.pointerId) return;
+    if (!drag.active) {
+      this.stopColumnDrag();
+      return;
+    }
+    drag.x = e.clientX;
+    this.aimColumnDrag(drag);
+    this.stopColumnDrag();
+    if (await drag.accepted && drag.to !== null) {
+      this.dotNetRef.invokeMethodAsync('OnColumnDropAsync', drag.column, drag.to);
+    } else {
+      this.dotNetRef.invokeMethodAsync('OnColumnDragEnd');
+    }
+  }
+
+  onColumnDragKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      this.cancelColumnDrag();
+    }
+  }
+
+  aimColumnDrag(drag) {
+    const scroller = this.element.querySelector('.rz-virtual-grid-scroller');
+    const left = scroller.getBoundingClientRect().left;
+    const x = Math.min(Math.max(drag.x, left), left + scroller.clientWidth - 1);
+    let nearest = null;
+    let distance = Infinity;
+
+    for (const header of this.element.querySelectorAll('.rz-spreadsheet-column-header')) {
+      const rect = header.getBoundingClientRect();
+      const gap = Math.max(rect.left - x, x - rect.right, 0);
+      if (gap < distance) {
+        nearest = { column: +header.dataset.column, center: rect.left + rect.width / 2 };
+        distance = gap;
+      }
+    }
+
+    if (!nearest) return;
+
+    const to = nearest.column + ((x > nearest.center) !== this.rtl ? 1 : 0);
+    if (to !== drag.to) {
+      drag.to = to;
+      this.dotNetRef.invokeMethodAsync('OnColumnDragOver', drag.column, to);
+    }
+  }
+
+  scrollColumnDrag(drag) {
+    if (this.columnDrag !== drag) return;
+
+    const scroller = this.element.querySelector('.rz-virtual-grid-scroller');
+    const splitter = this.element.querySelector('.rz-spreadsheet-vertical-splitter');
+    const rect = scroller.getBoundingClientRect();
+    const offset = x => this.rtl ? rect.right - x : x - rect.left;
+    const start = splitter || this.element.querySelector('.rz-spreadsheet-corner-header');
+    const startRect = start && start.getBoundingClientRect();
+    const startOffset = startRect ? offset(this.rtl ? startRect.left : startRect.right) : 0;
+    const position = offset(drag.x);
+    const overFrozen = splitter && position < startOffset;
+    let step = 0;
+
+    if (position > scroller.clientWidth - 40) {
+      step = 12;
+    } else if (position < startOffset + 40 && !overFrozen) {
+      step = -12;
+    }
+
+    if (step) {
+      scroller.scrollLeft += this.rtl ? -step : step;
+      this.aimColumnDrag(drag);
+    }
+
+    requestAnimationFrame(() => this.scrollColumnDrag(drag));
   }
 
   onRowPointerMove = (e) => {
@@ -9726,6 +9855,7 @@ class Spreadsheet {
   }
 
   dispose() {
+    this.stopColumnDrag();
     this.element.removeEventListener('keydown', this.onKeyDown);
     this.element.removeEventListener('focusin', this.onFocusIn);
     this.element.removeEventListener('pointerdown', this.onPointerDown);

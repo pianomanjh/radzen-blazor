@@ -38,6 +38,41 @@ internal static class DictionaryShift
         }
     }
 
+    public static bool RemapLists<TKey, TItem>(Dictionary<TKey, List<TItem>> dict, Func<TKey, TKey?> remap)
+        where TKey : struct, IEquatable<TKey>
+    {
+        var changed = false;
+        var staging = new List<(TKey Key, List<TItem> Items)>(dict.Count);
+
+        foreach (var (key, items) in dict)
+        {
+            var newKey = remap(key);
+            changed |= newKey is null || !newKey.Value.Equals(key);
+
+            if (newKey is not null)
+            {
+                staging.Add((newKey.Value, items));
+            }
+        }
+
+        if (!changed)
+        {
+            return false;
+        }
+
+        dict.Clear();
+
+        foreach (var (key, items) in staging)
+        {
+            if (!dict.TryAdd(key, items))
+            {
+                dict[key].AddRange(items);
+            }
+        }
+
+        return true;
+    }
+
     public static void Remap<T>(ISet<T> set, Func<T, T?> remap) where T : struct
     {
         var staging = new List<T>(set.Count);

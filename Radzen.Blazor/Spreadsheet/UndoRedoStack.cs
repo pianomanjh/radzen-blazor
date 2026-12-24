@@ -95,7 +95,8 @@ public class UndoRedoStack
     }
 
     /// <summary>
-    /// Redoes the last undone command, moving it back to the undo stack.
+    /// Redoes the last undone command, moving it back to the undo stack. If the command does not execute,
+    /// the redo stack is cleared, because the later commands depend on it.
     /// </summary>
     public void Redo()
     {
@@ -107,6 +108,10 @@ public class UndoRedoStack
             if (result)
             {
                 undoStack.Push(command);
+            }
+            else
+            {
+                redoStack.Clear();
             }
 
             Changed?.Invoke();
