@@ -233,24 +233,19 @@ public class Axis(double size, int count)
         }
     }
 
-    internal void ShiftUp(int deletedIndex, int count = 1)
+    internal void ShiftUp(int deletedIndex, int count = 1) =>
+        Remap(k => k < deletedIndex ? k : k < deletedIndex + count ? null : k - count);
+
+    internal void ShiftDown(int fromIndex, int count) => Remap(k => k < fromIndex ? k : k + count);
+
+    internal void Move(ColumnMove move) => Remap(k => move.Map(k));
+
+    private void Remap(Func<int, int?> map)
     {
-        int? Remap(int k) => k < deletedIndex ? k : k < deletedIndex + count ? null : k - count;
-
-        DictionaryShift.Remap(data, Remap);
-        DictionaryShift.Remap(hidden, Remap);
-        DictionaryShift.Remap(autoFit, Remap);
-        DictionaryShift.Remap(automaticSizes, Remap);
-    }
-
-    internal void ShiftDown(int fromIndex, int count)
-    {
-        int? Remap(int k) => k < fromIndex ? k : k + count;
-
-        DictionaryShift.Remap(data, Remap);
-        DictionaryShift.Remap(hidden, Remap);
-        DictionaryShift.Remap(autoFit, Remap);
-        DictionaryShift.Remap(automaticSizes, Remap);
+        DictionaryShift.Remap(data, map);
+        DictionaryShift.Remap(hidden, map);
+        DictionaryShift.Remap(autoFit, map);
+        DictionaryShift.Remap(automaticSizes, map);
     }
 
     internal IEnumerable<int> GetCustomSizedIndices() => data.Keys;
