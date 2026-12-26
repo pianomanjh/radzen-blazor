@@ -183,6 +183,41 @@ public class XlsxFilterListTests
         Assert.Equal([1, 2, 3], VisibleRows(sheet));
     }
 
+    private static string RichFilter(string content) =>
+        "<extLst><ext uri=\"{1AD28BCE-077C-4C59-8B6E-1921CE8616D4}\">" +
+        $"<filterColumn xmlns=\"http://schemas.microsoft.com/office/spreadsheetml/2017/richdata2\">{content}</filterColumn></ext></extLst>";
+
+    [Theory]
+    [InlineData("<filters><dateGroupItem year=\"2026\" month=\"1\" dateTimeGrouping=\"month\"/></filters>", new[] { 1, 2 })]
+    [InlineData("<filters><filter val=\"5\"/><filter blank=\"1\"/><dateGroupItem year=\"2026\" month=\"1\" day=\"2\" dateTimeGrouping=\"day\"/></filters>", new[] { 1, 4, 5 })]
+    [InlineData("<filters><filter val=\"5\" blank=\"1\" nodata=\"0\"/></filters>", new[] { 4, 5 })]
+    [InlineData("<filters><filter val=\"5\" blank=\"0\"/><filter blank=\"0\"/></filters>", new[] { 4 })]
+    [InlineData("<filters><filter val=\"5\"/><filter/></filters>", new[] { 4, 5 })]
+    [InlineData("<filters><filter blank=\"1\"/></filters>", new[] { 5 })]
+    [InlineData("<filters><filter/></filters>", new[] { 5 })]
+    public void Load_RichFilter_ShowsTheSameRowsAfterSave(string content, int[] expected)
+    {
+        var sheet = Load(RichFilter(content), Number(46024, "mm/dd/yyyy"), Number(46025, "mm/dd/yyyy"), Number(46060, "mm/dd/yyyy"), Number(5), Empty);
+
+        Assert.Equal(expected, VisibleRows(sheet));
+        Assert.Equal(expected, VisibleRows(Workbook.LoadFromStream(Save(sheet.Workbook)).Sheets[0]));
+    }
+
+    [Theory]
+    [InlineData("<filters><filter val=\"a\"/><filter key=\"Price\" val=\"5\"/></filters>")]
+    [InlineData("<filters><filter val=\"a\" nodata=\"1\"/></filters>")]
+    [InlineData("<filters/>")]
+    [InlineData("<filters><extLst/></filters>")]
+    [InlineData("<filters><filter blank=\"0\"/></filters>")]
+    [InlineData("<customFilters><customFilter val=\"*b*\"/></customFilters>")]
+    public void Load_UnsupportedRichFilter_IsIgnored(string content)
+    {
+        var sheet = Load(RichFilter(content), Text("a"), Number(5));
+
+        Assert.Empty(sheet.Filters);
+        Assert.Equal([1, 2], VisibleRows(sheet));
+    }
+
     [Fact]
     public void Save_KeepsTheFilterListOfTheFile()
     {

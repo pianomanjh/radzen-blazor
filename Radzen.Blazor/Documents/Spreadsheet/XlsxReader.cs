@@ -1329,6 +1329,15 @@ static class XlsxReader
         }
     }
 
+    private static bool IsTrue(XAttribute? attribute) => attribute?.Value is "1" or "true";
+
+    private static bool HasCriterion(XElement item) => item.Name.LocalName switch
+    {
+        "dateGroupItem" => true,
+        "filter" => item.Attribute("val") is not null || item.Attribute("blank") is null || IsTrue(item.Attribute("blank")),
+        _ => false
+    };
+
     private static void ParseFilterColumn(XElement filterColumn, XNamespace sNs, RangeRef range, Worksheet sheet)
     {
         var colIdAttribute = filterColumn.Attribute("colId")?.Value;
@@ -1406,6 +1415,16 @@ static class XlsxReader
 
         var customFiltersElement = filterColumn.Element(sNs + "customFilters");
         var filtersElement = filterColumn.Element(sNs + "filters");
+
+        XNamespace richDataNs = "http://schemas.microsoft.com/office/spreadsheetml/2017/richdata2";
+        var richFiltersElement = filterColumn.Descendants(richDataNs + "filters").FirstOrDefault(filters => filters.Elements().Any(HasCriterion));
+        var filtersByRichValueField = richFiltersElement?.Elements().Any(item =>
+            item.Attribute("key") is not null || IsTrue(item.Attribute("nodata"))) == true;
+
+        if (!filtersByRichValueField)
+        {
+            filtersElement ??= richFiltersElement;
+        }
 
         if (customFiltersElement is not null)
         {
@@ -2401,8 +2420,8 @@ static class XlsxReader
         }
         else if (element.Name.LocalName == "filters")
         {
-            var filters = element.Elements(ns + "filter").ToList();
-            var blank = element.Attribute("blank")?.Value is "1" or "true";
+            var filters = element.Elements(ns + "filter").Where(HasCriterion).ToList();
+            var blank = filters.Prepend(element).Any(item => IsTrue(item.Attribute("blank")));
 
             var dateGroups = element.Elements(ns + "dateGroupItem").Select(DeserializeDateGroup).ToArray();
 
